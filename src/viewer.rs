@@ -101,23 +101,23 @@ pub async fn start() -> u16 {
 fn app() -> Router {
     Router::new()
         .route("/", get(list_sessions))
-        .route("/session/:filename", get(session_detail))
+        .route("/session/:stem", get(session_detail))
 }
 
 async fn list_sessions() -> Html<String> {
     Html(render_list())
 }
 
-async fn session_detail(Path(filename): Path<String>) -> Html<String> {
-    if !is_valid_filename(&filename) {
-        return Html(error_page("Invalid session filename."));
+async fn session_detail(Path(stem): Path<String>) -> Html<String> {
+    if !is_valid_stem(&stem) {
+        return Html(error_page("Invalid session identifier."));
     }
+    let filename = format!("{stem}.jsonl");
     Html(render_session(&filename))
 }
 
-fn is_valid_filename(name: &str) -> bool {
-    name.ends_with(".jsonl")
-        && name.len() > 6
+fn is_valid_stem(name: &str) -> bool {
+    !name.is_empty()
         && name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
@@ -276,9 +276,10 @@ fn render_list() -> String {
             } else {
                 ""
             };
+            let stem = e.name.strip_suffix(".jsonl").unwrap_or(&e.name);
             format!(
-                r#"<a href="/session/{name}" class="card">{champ_img}<div class="card-info"><span class="card-queue">{queue}{aborted_html}</span><span class="card-champ">{champ_pos}</span><span class="card-meta">{meta}</span></div>{player_html}</a>"#,
-                name = esc(&e.name),
+                r#"<a href="/session/{stem}" class="card">{champ_img}<div class="card-info"><span class="card-queue">{queue}{aborted_html}</span><span class="card-champ">{champ_pos}</span><span class="card-meta">{meta}</span></div>{player_html}</a>"#,
+                stem = esc(stem),
                 champ_img = e.champ_img,
                 queue = esc(e.queue),
                 aborted_html = aborted_html,
