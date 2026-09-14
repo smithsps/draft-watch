@@ -159,12 +159,29 @@ fn queue_name(id: u32) -> &'static str {
         400 => "Normal Draft",
         430 => "Normal Blind",
         450 => "ARAM",
+        710 => "Ranked 5s",
         900 => "ARURF",
         1020 => "One for All",
         1300 => "Nexus Blitz",
         1700 => "Arena",
         3140 => "Practice Tool",
         _ => "Custom",
+    }
+}
+
+fn spell_abbr(id: u32) -> &'static str {
+    match id {
+        1  => "CL",
+        3  => "EX",
+        4  => "FL",
+        6  => "GH",
+        7  => "HE",
+        11 => "SM",
+        12 => "TP",
+        14 => "IG",
+        21 => "BA",
+        32 => "MK",
+        _  => "?",
     }
 }
 
@@ -315,6 +332,9 @@ struct Player {
     champion_id: u32,
     position: String,
     display_name: String,
+    tag_line: String,
+    spell1_id: u32,
+    spell2_id: u32,
     team_id: u32,
 }
 
@@ -538,6 +558,13 @@ fn render_draft(filename: &str, first_ts: Option<&str>, event: &Value, swap_even
                         .or_else(|| p["summonerName"].as_str().filter(|s| !s.is_empty()))
                         .unwrap_or("")
                         .to_string(),
+                    tag_line: p["tagLine"]
+                        .as_str()
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or("")
+                        .to_string(),
+                    spell1_id: p["spell1Id"].as_u64().unwrap_or(0) as u32,
+                    spell2_id: p["spell2Id"].as_u64().unwrap_or(0) as u32,
                     team_id: p["teamId"]
                         .as_u64()
                         .map(|t| t as u32)
@@ -749,7 +776,21 @@ fn render_roster(players: &[&Player], local_cell: u32) -> String {
                 .map(|url| format!(r#"<img class="portrait" src="{url}" alt="{}">"#, esc(champ)))
                 .unwrap_or_else(|| r#"<span class="portrait-ph"></span>"#.into());
             let name_html = if !p.display_name.is_empty() {
-                format!(r#"<span class="summoner">{}</span>"#, esc(&p.display_name))
+                let tag_html = if !p.tag_line.is_empty() {
+                    format!(r#"<span class="tag">#{}</span>"#, esc(&p.tag_line))
+                } else {
+                    String::new()
+                };
+                format!(r#"<span class="summoner">{}{tag_html}</span>"#, esc(&p.display_name))
+            } else {
+                String::new()
+            };
+            let spells_html = if p.spell1_id > 0 || p.spell2_id > 0 {
+                format!(
+                    r#"<span class="spells">{}/{}</span>"#,
+                    spell_abbr(p.spell1_id),
+                    spell_abbr(p.spell2_id),
+                )
             } else {
                 String::new()
             };
@@ -759,7 +800,7 @@ fn render_roster(players: &[&Player], local_cell: u32) -> String {
                 r#"<span class="you" style="visibility:hidden">YOU</span>"#
             };
             format!(
-                r#"<div class="player">{img_html}<span class="pos">{pos}</span><span class="champ">{champ}</span><span class="player-right">{name_html}{you}</span></div>"#,
+                r#"<div class="player">{img_html}<span class="pos">{pos}</span><span class="champ">{champ}</span><span class="player-right">{spells_html}{name_html}{you}</span></div>"#,
                 pos = pos,
                 champ = esc(champ),
             )
@@ -1105,6 +1146,8 @@ main{max-width:960px;margin:0 auto;padding:24px}
 .champ{font-weight:600;color:#e8e0d0;flex:1}
 .player-right{margin-left:auto;display:flex;align-items:center;gap:6px}
 .summoner{font-size:.8em;color:#666}
+.tag{font-size:.75em;color:#444;margin-left:1px}
+.spells{font-size:.65em;font-weight:700;color:#4a7a9f;letter-spacing:.03em;flex-shrink:0}
 .you{font-size:.65em;font-weight:700;background:rgba(200,170,110,.15);color:#c8aa6e;padding:1px 6px;border-radius:2px;flex-shrink:0}
 .empty-team{color:#444;font-size:.85em;padding:8px 0}
 .tl-wrap{}
