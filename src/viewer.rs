@@ -14,6 +14,7 @@ struct ChampionInfo {
 struct ChampionData {
     version: String,
     by_id: HashMap<u32, ChampionInfo>,
+    spells_by_id: HashMap<u32, String>, // spell numeric id → DDragon key (e.g. "SummonerFlash")
 }
 
 static CHAMP_DATA: std::sync::OnceLock<ChampionData> = std::sync::OnceLock::new();
@@ -33,17 +34,21 @@ async fn fetch_champion_data() -> anyhow::Result<ChampionData> {
         .next()
         .ok_or_else(|| anyhow::anyhow!("empty versions list"))?;
 
-    let data: Value = client
-        .get(format!(
-            "https://ddragon.leagueoflegends.com/cdn/{version}/data/en_US/champion.json"
-        ))
-        .send()
-        .await?
-        .json()
-        .await?;
+    let (champ_data, spell_data): (Value, Value) = tokio::try_join!(
+        async {
+            client
+                .get(format!("https://ddragon.leagueoflegends.com/cdn/{version}/data/en_US/champion.json"))
+                .send().await?.json::<Value>().await
+        },
+        async {
+            client
+                .get(format!("https://ddragon.leagueoflegends.com/cdn/{version}/data/en_US/summoner.json"))
+                .send().await?.json::<Value>().await
+        },
+    )?;
 
     let mut by_id = HashMap::new();
-    if let Some(champs) = data["data"].as_object() {
+    if let Some(champs) = champ_data["data"].as_object() {
         for (_, c) in champs {
             let Some(key_str) = c["key"].as_str() else { continue };
             let Some(name) = c["name"].as_str() else { continue };
@@ -59,7 +64,17 @@ async fn fetch_champion_data() -> anyhow::Result<ChampionData> {
         }
     }
 
-    Ok(ChampionData { version, by_id })
+    let mut spells_by_id = HashMap::new();
+    if let Some(spells) = spell_data["data"].as_object() {
+        for (_, s) in spells {
+            let Some(key_str) = s["key"].as_str() else { continue };
+            let Some(ddr_id) = s["id"].as_str() else { continue };
+            let Ok(numeric_id) = key_str.parse::<u32>() else { continue };
+            spells_by_id.insert(numeric_id, ddr_id.to_string());
+        }
+    }
+
+    Ok(ChampionData { version, by_id, spells_by_id })
 }
 
 fn champ_name(id: u32) -> &'static str {
@@ -76,6 +91,15 @@ fn champ_img_url(id: u32) -> Option<String> {
     Some(format!(
         "https://ddragon.leagueoflegends.com/cdn/{}/img/champion/{}.png",
         d.version, info.key
+    ))
+}
+
+fn spell_img_url(id: u32) -> Option<String> {
+    let d = CHAMP_DATA.get()?;
+    let key = d.spells_by_id.get(&id)?;
+    Some(format!(
+        "https://ddragon.leagueoflegends.com/cdn/{}/img/spell/{}.png",
+        d.version, key
     ))
 }
 
@@ -169,21 +193,6 @@ fn queue_name(id: u32) -> &'static str {
     }
 }
 
-fn spell_abbr(id: u32) -> &'static str {
-    match id {
-        1  => "CL",
-        3  => "EX",
-        4  => "FL",
-        6  => "GH",
-        7  => "HE",
-        11 => "SM",
-        12 => "TP",
-        14 => "IG",
-        21 => "BA",
-        32 => "MK",
-        _  => "?",
-    }
-}
 
 fn render_list() -> String {
     struct Entry {
@@ -785,11 +794,16 @@ fn render_roster(players: &[&Player], local_cell: u32) -> String {
             } else {
                 String::new()
             };
+            let spell_icon = |id: u32| -> String {
+                spell_img_url(id)
+                    .map(|url| format!(r#"<img class="spell-icon" src="{url}" alt="" loading="lazy">"#))
+                    .unwrap_or_default()
+            };
             let spells_html = if p.spell1_id > 0 || p.spell2_id > 0 {
                 format!(
-                    r#"<span class="spells">{}/{}</span>"#,
-                    spell_abbr(p.spell1_id),
-                    spell_abbr(p.spell2_id),
+                    r#"<span class="spells">{}{}</span>"#,
+                    spell_icon(p.spell1_id),
+                    spell_icon(p.spell2_id),
                 )
             } else {
                 String::new()
@@ -1147,7 +1161,8 @@ main{max-width:960px;margin:0 auto;padding:24px}
 .player-right{margin-left:auto;display:flex;align-items:center;gap:6px}
 .summoner{font-size:.8em;color:#666}
 .tag{font-size:.75em;color:#444;margin-left:1px}
-.spells{font-size:.65em;font-weight:700;color:#4a7a9f;letter-spacing:.03em;flex-shrink:0}
+.spells{display:flex;gap:2px;flex-shrink:0;align-items:center}
+.spell-icon{width:18px;height:18px;border-radius:2px;object-fit:cover;background:#1a2a4a}
 .you{font-size:.65em;font-weight:700;background:rgba(200,170,110,.15);color:#c8aa6e;padding:1px 6px;border-radius:2px;flex-shrink:0}
 .empty-team{color:#444;font-size:.85em;padding:8px 0}
 .tl-wrap{}
