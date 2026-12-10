@@ -40,7 +40,13 @@ fn main() {
         .init();
 
     let config = Config::load();
-    info!("Config: {:?}", config);
+    // Never log the API key.
+    info!(
+        "Config: upload_url={:?} upload_api_key_set={} league_path={:?}",
+        config.upload_url,
+        config.upload_api_key.is_some(),
+        config.league_path
+    );
 
     let (app_tx, app_rx) = mpsc::channel::<AppMsg>();
 

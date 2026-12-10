@@ -10,14 +10,14 @@ Then like me, this app might be for you. DraftWatch is a basic system tray app t
 
 
 ## Other Details
-Records raw LCU API states in JSONL format in `%APPDATA%\DraftWatch\`
+Records raw LCU API states in JSONL format in `%LOCALAPPDATA%\DraftWatch\sessions\`
 ```
 {"seq": 0, "ts": "2026-06-06T12:00:00.000000000Z", "event": { ...raw LCU JSON... }}
 ```
 
 Then supports uploading this to a API for data collection and anaylsis. 
 
-config.toml:
+`%LOCALAPPDATA%\DraftWatch\config.toml` (restart the app after editing):
 ```
   league_path = "C:\\Riot Games\\League of Legends" # Some auto discovery for this, if missing checks a few standard locations.
   # Optional
