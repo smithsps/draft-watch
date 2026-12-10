@@ -542,6 +542,20 @@ fn render_session(filename: &str) -> String {
     }
 }
 
+// Returns 100 (blue) or 200 (red). Reads `team` (1/2), then `teamId` (100/200),
+// then the cell range. Which array a player is in (myTeam/theirTeam) says nothing
+// about side: myTeam is red whenever the local player is.
+fn player_team(p: &Value) -> u32 {
+    match (p["team"].as_u64(), p["teamId"].as_u64()) {
+        (Some(1), _) => 100,
+        (Some(2), _) => 200,
+        (_, Some(100)) => 100,
+        (_, Some(200)) => 200,
+        _ if p["cellId"].as_u64().unwrap_or(0) < 5 => 100,
+        _ => 200,
+    }
+}
+
 fn render_draft(filename: &str, first_ts: Option<&str>, event: &Value, swap_events: &[SwapEvent], completed_action_actors: &HashMap<u32, (String, String)>) -> String {
     let game_id = event["gameId"].as_i64().filter(|&id| id != 0);
     let phase = event["timer"]["phase"].as_str().unwrap_or("");
@@ -550,7 +564,7 @@ fn render_draft(filename: &str, first_ts: Option<&str>, event: &Value, swap_even
 
     // Collect all players from both teams
     let mut players: Vec<Player> = vec![];
-    for (source, fallback_team) in [(&event["myTeam"], 100u32), (&event["theirTeam"], 200u32)] {
+    for source in [&event["myTeam"], &event["theirTeam"]] {
         if let Some(arr) = source.as_array() {
             for p in arr {
                 players.push(Player {
@@ -574,10 +588,7 @@ fn render_draft(filename: &str, first_ts: Option<&str>, event: &Value, swap_even
                         .to_string(),
                     spell1_id: p["spell1Id"].as_u64().unwrap_or(0) as u32,
                     spell2_id: p["spell2Id"].as_u64().unwrap_or(0) as u32,
-                    team_id: p["teamId"]
-                        .as_u64()
-                        .map(|t| t as u32)
-                        .unwrap_or(fallback_team),
+                    team_id: player_team(p),
                 });
             }
         }
@@ -992,7 +1003,8 @@ fn render_timeline(
                     .map(|p| (p.display_name.as_str(), p.position.as_str()))
                     .unwrap_or(("", ""))
             });
-        let team_cls = name_to_player.get(actor_name)
+        // By cell, not name: hidden players have no name, and swaps never cross teams.
+        let team_cls = cell_to_player.get(&a.actor_cell_id)
             .map(|p| if p.team_id == 100 { "blue" } else { "red" })
             .unwrap_or(if a.actor_cell_id < 5 { "blue" } else { "red" });
         let type_cls = if a.kind == "ban" { "ban" } else { "pick" };
@@ -1215,3 +1227,55 @@ main{max-width:960px;margin:0 auto;padding:24px}
 .bench-portrait-ph{width:48px;height:48px;border-radius:3px;background:#1a2a4a;display:block}
 .bench-name{font-size:.6em;color:#666;text-align:center;line-height:1.2;word-break:break-word}
 ";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    // Local player on red side with hidden enemy names, as in flex queue.
+    fn assert_red_side_draft(ally: Value, enemy: Value) {
+        let event = json!({
+            "localPlayerCellId": 5,
+            "myTeam": [ally],
+            "theirTeam": [enemy],
+            "actions": [[
+                {"id": 0, "type": "pick", "actorCellId": 5, "championId": 1, "completed": true},
+                {"id": 1, "type": "pick", "actorCellId": 0, "championId": 2, "completed": true},
+            ]],
+        });
+        let html = render_draft("t.jsonl", None, &event, &[], &HashMap::new());
+        assert!(html.contains("Red Team (You)"));
+        assert_eq!(html.matches(r#"<li class="action red pick">"#).count(), 1);
+        assert_eq!(html.matches(r#"<li class="action blue pick">"#).count(), 1);
+    }
+
+    #[test]
+    fn team_field() {
+        assert_red_side_draft(
+            json!({"cellId": 5, "team": 2, "gameName": "me"}),
+            json!({"cellId": 0, "team": 1, "gameName": ""}),
+        );
+    }
+
+    #[test]
+    fn team_id_field() {
+        assert_red_side_draft(
+            json!({"cellId": 5, "teamId": 200, "gameName": "me"}),
+            json!({"cellId": 0, "teamId": 100, "gameName": ""}),
+        );
+    }
+
+    #[test]
+    fn no_team_field() {
+        assert_red_side_draft(
+            json!({"cellId": 5, "gameName": "me"}),
+            json!({"cellId": 0, "gameName": ""}),
+        );
+    }
+
+    #[test]
+    fn team_field_overrides_cell_range() {
+        assert_eq!(player_team(&json!({"cellId": 0, "team": 2})), 200);
+    }
+}
